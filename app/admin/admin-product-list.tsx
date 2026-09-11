@@ -50,6 +50,7 @@ export function AdminProductList({ products }: { products: Product[] }) {
         </h2>
         <Link
           href="/admin/nuevo"
+          prefetch={false}
           className="rounded-full bg-navy px-4 py-2.5 text-[13.5px] font-extrabold text-white no-underline hover:opacity-90"
         >
           + Nuevo producto
@@ -133,8 +134,13 @@ export function AdminProductList({ products }: { products: Product[] }) {
                   {formatPrice(p.price)}
                 </div>
                 <div className="flex items-center gap-2">
+                  {/* Sin pre-carga: con ~480 productos, scrollear la lista
+                      disparaba cientos de peticiones en minutos desde la IP
+                      del cliente y la protección anti-DDoS de Vercel la
+                      bloqueaba (403). La página se carga al tocar "Editar". */}
                   <Link
                     href={`/admin/${p.id}`}
+                    prefetch={false}
                     className="rounded-[10px] border border-warm-border px-3 py-2 text-[13px] font-semibold text-navy no-underline hover:border-navy"
                   >
                     Editar

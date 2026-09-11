@@ -220,6 +220,7 @@ export function ProductForm({
         </h1>
         <Link
           href="/admin"
+          prefetch={false}
           className="text-[13px] font-semibold text-muted no-underline hover:text-navy"
         >
           ← Volver
@@ -473,7 +474,7 @@ export function ProductForm({
           >
             {pending ? "Guardando…" : "Guardar"}
           </button>
-          <Link href="/admin" className="text-[13.5px] font-semibold text-muted no-underline hover:text-navy">
+          <Link href="/admin" prefetch={false} className="text-[13.5px] font-semibold text-muted no-underline hover:text-navy">
             Cancelar
           </Link>
         </div>

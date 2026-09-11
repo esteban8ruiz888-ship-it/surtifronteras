@@ -53,6 +53,7 @@ export function AdminDashboard({
           </AdminDrawer>
           <Link
             href="/"
+            prefetch={false}
             className="rounded-full border border-warm-border bg-white px-4 py-2 text-[13px] font-semibold text-navy no-underline hover:border-navy"
           >
             Ver tienda
