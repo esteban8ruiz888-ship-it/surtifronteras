@@ -90,42 +90,45 @@ let schemaReady = false;
 async function ensureSchema(): Promise<void> {
   if (schemaReady) return;
   const sql = getSql();
-  await sql`
-    CREATE TABLE IF NOT EXISTS products (
-      id SERIAL PRIMARY KEY,
-      name TEXT NOT NULL,
-      category TEXT NOT NULL,
-      price NUMERIC(12,2) NOT NULL DEFAULT 0,
-      unit TEXT NOT NULL DEFAULT '',
-      image_url TEXT,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )
-  `;
-  // Columnas nuevas — se agregan sin perder datos existentes.
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT ''`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS flavor TEXT DEFAULT ''`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS presentation TEXT DEFAULT ''`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS grams NUMERIC`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS milliliters NUMERIC`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS weight_unit TEXT DEFAULT 'g'`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS volume_unit TEXT DEFAULT 'ml'`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS units_per_box INTEGER`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS allow_half_box BOOLEAN DEFAULT true`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_by_weight BOOLEAN DEFAULT false`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS availability TEXT DEFAULT 'available'`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS featured BOOLEAN DEFAULT false`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_new BOOLEAN DEFAULT false`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS promo_threshold NUMERIC`;
-  await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS promo_discount NUMERIC`;
-  await sql`
-    CREATE TABLE IF NOT EXISTS settings (
-      key TEXT PRIMARY KEY,
-      value TEXT
-    )
-  `;
-  const countRows = (await sql`SELECT COUNT(*)::int AS count FROM products`) as {
-    count: number;
-  }[];
+  // Todo en un solo viaje a Neon (antes eran ~19 consultas seguidas en cada
+  // arranque en frío del servidor, lo que hacía lenta la primera visita).
+  const results = await sql.transaction([
+    sql`
+      CREATE TABLE IF NOT EXISTS products (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        price NUMERIC(12,2) NOT NULL DEFAULT 0,
+        unit TEXT NOT NULL DEFAULT '',
+        image_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `,
+    // Columnas nuevas — se agregan sin perder datos existentes.
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT ''`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS flavor TEXT DEFAULT ''`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS presentation TEXT DEFAULT ''`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS grams NUMERIC`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS milliliters NUMERIC`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS weight_unit TEXT DEFAULT 'g'`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS volume_unit TEXT DEFAULT 'ml'`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS units_per_box INTEGER`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS allow_half_box BOOLEAN DEFAULT true`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_by_weight BOOLEAN DEFAULT false`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS availability TEXT DEFAULT 'available'`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS featured BOOLEAN DEFAULT false`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_new BOOLEAN DEFAULT false`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS promo_threshold NUMERIC`,
+    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS promo_discount NUMERIC`,
+    sql`
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+      )
+    `,
+    sql`SELECT COUNT(*)::int AS count FROM products`,
+  ]);
+  const countRows = results[results.length - 1] as { count: number }[];
   if (Number(countRows[0]?.count ?? 0) === 0) {
     for (const p of SEED_PRODUCTS) {
       await sql`
