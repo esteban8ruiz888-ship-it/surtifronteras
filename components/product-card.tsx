@@ -21,12 +21,15 @@ export function ProductCard({
   onInc,
   onDec,
   onAdd,
+  eager = false,
 }: {
   product: Product;
   categoryLabel: string;
   categoryColor: string;
   qty: number;
   inCart: boolean;
+  /** Cargar la foto de inmediato (solo las primeras tarjetas de la página). */
+  eager?: boolean;
   onInc: () => void;
   onDec: () => void;
   onAdd: () => void;
@@ -51,6 +54,7 @@ export function ProductCard({
             alt={product.name}
             fill
             sizes="(max-width: 640px) 100vw, (max-width: 1180px) 33vw, 280px"
+            loading={eager ? "eager" : "lazy"}
             className="object-cover"
           />
         ) : (

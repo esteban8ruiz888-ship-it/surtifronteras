@@ -22,6 +22,7 @@ import { SiteHeader } from "./site-header";
 import { Hero } from "./hero";
 import { CategoryTabs, type TabId } from "./category-tabs";
 import { ProductCard } from "./product-card";
+import { ProgressiveGrid } from "./progressive-grid";
 import { AboutSection } from "./about-section";
 import { SiteFooter } from "./site-footer";
 import { CartDrawer } from "./cart-drawer";
@@ -165,12 +166,23 @@ export function Storefront({
     [cart, products],
   );
 
-  const renderCard = (p: Product) => {
+  // Solo las primeras fotos de la primera sección visible cargan de inmediato;
+  // el resto espera a que el cliente scrollee.
+  const firstSection =
+    browsing && featured.length > 0
+      ? "featured"
+      : browsing && novelties.length > 0
+        ? "novelties"
+        : "catalog";
+  const EAGER_IMAGES = 4;
+
+  const renderCard = (p: Product, eager = false) => {
     const draft = qtyDraft[p.id] || 1;
     return (
       <ProductCard
         key={p.id}
         product={p}
+        eager={eager}
         categoryLabel={categoryLabel(p.category)}
         categoryColor={CATEGORY_COLOR[p.category]}
         qty={draft}
@@ -231,7 +243,13 @@ export function Storefront({
             <h2 className="font-heading mb-4 text-[22px] text-navy sm:text-[24px]">
               Productos destacados
             </h2>
-            <div className={gridCls}>{featured.map(renderCard)}</div>
+            <ProgressiveGrid
+              items={featured}
+              className={gridCls}
+              renderItem={(p, i) =>
+                renderCard(p, firstSection === "featured" && i < EAGER_IMAGES)
+              }
+            />
           </section>
         )}
 
@@ -240,7 +258,13 @@ export function Storefront({
             <h2 className="font-heading mb-4 text-[22px] text-navy sm:text-[24px]">
               Novedades <span className="text-brand-red">✦</span>
             </h2>
-            <div className={gridCls}>{novelties.map(renderCard)}</div>
+            <ProgressiveGrid
+              items={novelties}
+              className={gridCls}
+              renderItem={(p, i) =>
+                renderCard(p, firstSection === "novelties" && i < EAGER_IMAGES)
+              }
+            />
           </section>
         )}
       </div>
@@ -259,7 +283,15 @@ export function Storefront({
               : "No hay productos en esta categoría todavía."}
           </p>
         ) : (
-          <div className={gridCls}>{filtered.map(renderCard)}</div>
+          <ProgressiveGrid
+            // Cambiar de búsqueda o categoría vuelve a la primera tanda.
+            key={`${activeCategory}|${query.trim()}`}
+            items={filtered}
+            className={gridCls}
+            renderItem={(p, i) =>
+              renderCard(p, firstSection === "catalog" && i < EAGER_IMAGES)
+            }
+          />
         )}
       </section>
 
