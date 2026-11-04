@@ -1,49 +1,37 @@
-import { neon } from "@neondatabase/serverless";
+// PROYECTO (SURTIFRONTERAS): capa de datos del catálogo sobre Turso (libSQL = SQLite). La conexión, la traducción de booleanos/JSON/fechas
+// y el cliente perezoso son genéricos (lib/turso.ts); las tablas y columnas propias están en db/tablas.ts y db/schema.sql.
+// El esquema ya NO se crea aquí al vuelo: lo crea `npm run db:setup` (o `npm run db:pasar` al migrar desde Neon).
 import type { Availability, CategoryId, Product } from "./store-data";
 import { SEED_PRODUCTS } from "./seed-data";
+import { COLUMNAS } from "../db/tablas";
+import { esEstricto } from "./entorno";
+import { dbPerezoso, isDbConfigured } from "./turso";
 
-type Sql = ReturnType<typeof neon>;
+export { isDbConfigured };
 
-// La integración de Postgres (Neon) en Vercel normalmente inyecta DATABASE_URL /
-// POSTGRES_URL. Pero si al conectar la integración se le puso un prefijo de grupo
-// (p. ej. "DATABASE_URL"), las variables quedan como DATABASE_URL_DATABASE_URL, etc.
-function getConnectionString(): string | null {
-  return (
-    process.env.DATABASE_URL ||
-    process.env.POSTGRES_URL ||
-    process.env.DATABASE_URL_DATABASE_URL ||
-    process.env.DATABASE_URL_POSTGRES_URL ||
-    process.env.DATABASE_URL_POSTGRES_PRISMA_URL ||
-    process.env.DATABASE_URL_POSTGRES_URL_NON_POOLING ||
-    process.env.DATABASE_URL_UNPOOLED ||
-    null
-  );
-}
+const getDb = dbPerezoso(COLUMNAS);
 
-export function isDbConfigured(): boolean {
-  return Boolean(getConnectionString());
-}
-
-let client: Sql | null = null;
-function getSql(): Sql {
-  const cs = getConnectionString();
-  if (!cs) throw new Error("No hay base de datos configurada (falta DATABASE_URL).");
-  if (!client) client = neon(cs);
-  return client;
+// Sin base (TURSO_DATABASE_URL) el storefront sigue andando con el catálogo semilla... salvo EN VERCEL (o con DATOS_ESTRICTO=1):
+// ahí, si faltaran las llaves de Turso, la tienda saldría con productos y precios de ejemplo y nadie lo notaría hasta que un
+// cliente pida con un precio falso. Entonces se lanza un error.
+function sinBase(): boolean {
+  if (isDbConfigured()) return false;
+  if (esEstricto()) throw new Error("Falta TURSO_DATABASE_URL: no se publica la tienda con datos de ejemplo.");
+  return true;
 }
 
 type ProductRow = {
   id: number;
   name: string;
   category: string;
-  price: string | number;
+  price: number;
   unit: string;
   image_url: string | null;
   brand: string | null;
   flavor: string | null;
   presentation: string | null;
-  grams: string | number | null;
-  milliliters: string | number | null;
+  grams: number | null;
+  milliliters: number | null;
   weight_unit: string | null;
   volume_unit: string | null;
   units_per_box: number | null;
@@ -52,11 +40,11 @@ type ProductRow = {
   availability: string | null;
   featured: boolean | null;
   is_new: boolean | null;
-  promo_threshold: string | number | null;
-  promo_discount: string | number | null;
+  promo_threshold: number | null;
+  promo_discount: number | null;
 };
 
-function numOrNull(v: string | number | null): number | null {
+function numOrNull(v: number | null): number | null {
   return v == null ? null : Number(v);
 }
 
@@ -86,60 +74,6 @@ function toProduct(r: ProductRow): Product {
   };
 }
 
-let schemaReady = false;
-async function ensureSchema(): Promise<void> {
-  if (schemaReady) return;
-  const sql = getSql();
-  // Todo en un solo viaje a Neon (antes eran ~19 consultas seguidas en cada
-  // arranque en frío del servidor, lo que hacía lenta la primera visita).
-  const results = await sql.transaction([
-    sql`
-      CREATE TABLE IF NOT EXISTS products (
-        id SERIAL PRIMARY KEY,
-        name TEXT NOT NULL,
-        category TEXT NOT NULL,
-        price NUMERIC(12,2) NOT NULL DEFAULT 0,
-        unit TEXT NOT NULL DEFAULT '',
-        image_url TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      )
-    `,
-    // Columnas nuevas — se agregan sin perder datos existentes.
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT ''`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS flavor TEXT DEFAULT ''`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS presentation TEXT DEFAULT ''`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS grams NUMERIC`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS milliliters NUMERIC`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS weight_unit TEXT DEFAULT 'g'`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS volume_unit TEXT DEFAULT 'ml'`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS units_per_box INTEGER`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS allow_half_box BOOLEAN DEFAULT true`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_by_weight BOOLEAN DEFAULT false`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS availability TEXT DEFAULT 'available'`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS featured BOOLEAN DEFAULT false`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_new BOOLEAN DEFAULT false`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS promo_threshold NUMERIC`,
-    sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS promo_discount NUMERIC`,
-    sql`
-      CREATE TABLE IF NOT EXISTS settings (
-        key TEXT PRIMARY KEY,
-        value TEXT
-      )
-    `,
-    sql`SELECT COUNT(*)::int AS count FROM products`,
-  ]);
-  const countRows = results[results.length - 1] as { count: number }[];
-  if (Number(countRows[0]?.count ?? 0) === 0) {
-    for (const p of SEED_PRODUCTS) {
-      await sql`
-        INSERT INTO products (name, category, price, unit, image_url)
-        VALUES (${p.name}, ${p.category}, ${p.price}, ${p.unit}, ${p.imageUrl})
-      `;
-    }
-  }
-  schemaReady = true;
-}
-
 export type ProductInput = {
   name: string;
   category: CategoryId;
@@ -164,97 +98,90 @@ export type ProductInput = {
 };
 
 export async function getProducts(): Promise<Product[]> {
-  // Fallback: sin base conectada, el storefront sigue andando con el catálogo semilla.
-  if (!isDbConfigured()) return SEED_PRODUCTS;
-  await ensureSchema();
-  const sql = getSql();
+  if (sinBase()) return SEED_PRODUCTS;
   // Agrupa productos iguales/parecidos: por categoría, luego nombre y marca.
   // Así un producto nuevo aparece junto a sus pares y no al final de todo.
-  const rows =
-    (await sql`SELECT * FROM products ORDER BY category ASC, name ASC, brand ASC, id ASC`) as ProductRow[];
+  // OJO: SQLite ordena el texto por bytes (mayúsculas antes que minúsculas, «É» después de la «Z»); Postgres usaba su colación.
+  const rows = await getDb().query<ProductRow>("SELECT * FROM products ORDER BY category ASC, name ASC, brand ASC, id ASC");
   return rows.map(toProduct);
 }
 
 export async function getProduct(id: number): Promise<Product | null> {
-  if (!isDbConfigured()) return SEED_PRODUCTS.find((p) => p.id === id) ?? null;
-  await ensureSchema();
-  const sql = getSql();
-  const rows = (await sql`SELECT * FROM products WHERE id = ${id}`) as ProductRow[];
+  if (sinBase()) return SEED_PRODUCTS.find((p) => p.id === id) ?? null;
+  const rows = await getDb().query<ProductRow>("SELECT * FROM products WHERE id = ?1", [id]);
   return rows[0] ? toProduct(rows[0]) : null;
 }
 
 export async function createProduct(input: ProductInput): Promise<void> {
-  await ensureSchema();
-  const sql = getSql();
-  await sql`
-    INSERT INTO products
+  await getDb().query(
+    `INSERT INTO products
       (name, category, price, unit, image_url, brand, flavor, presentation,
        grams, milliliters, weight_unit, volume_unit, units_per_box, allow_half_box,
-       sold_by_weight, availability,
-       featured, is_new, promo_threshold, promo_discount)
-    VALUES
-      (${input.name}, ${input.category}, ${input.price}, ${input.unit}, ${input.imageUrl},
-       ${input.brand}, ${input.flavor}, ${input.presentation},
-       ${input.grams}, ${input.milliliters}, ${input.weightUnit}, ${input.volumeUnit},
-       ${input.unitsPerBox}, ${input.allowHalfBox},
-       ${input.soldByWeight}, ${input.availability}, ${input.featured}, ${input.isNew},
-       ${input.promoThreshold}, ${input.promoDiscount})
-  `;
+       sold_by_weight, availability, featured, is_new, promo_threshold, promo_discount)
+     VALUES
+      (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)`,
+    [
+      input.name, input.category, input.price, input.unit, input.imageUrl,
+      input.brand, input.flavor, input.presentation,
+      input.grams, input.milliliters, input.weightUnit, input.volumeUnit,
+      input.unitsPerBox, input.allowHalfBox,
+      input.soldByWeight, input.availability, input.featured, input.isNew,
+      input.promoThreshold, input.promoDiscount,
+    ],
+  );
 }
 
 export async function updateProduct(id: number, input: ProductInput): Promise<void> {
-  await ensureSchema();
-  const sql = getSql();
-  await sql`
-    UPDATE products SET
-      name = ${input.name},
-      category = ${input.category},
-      price = ${input.price},
-      unit = ${input.unit},
-      image_url = ${input.imageUrl},
-      brand = ${input.brand},
-      flavor = ${input.flavor},
-      presentation = ${input.presentation},
-      grams = ${input.grams},
-      milliliters = ${input.milliliters},
-      weight_unit = ${input.weightUnit},
-      volume_unit = ${input.volumeUnit},
-      units_per_box = ${input.unitsPerBox},
-      allow_half_box = ${input.allowHalfBox},
-      sold_by_weight = ${input.soldByWeight},
-      availability = ${input.availability},
-      featured = ${input.featured},
-      is_new = ${input.isNew},
-      promo_threshold = ${input.promoThreshold},
-      promo_discount = ${input.promoDiscount}
-    WHERE id = ${id}
-  `;
+  await getDb().query(
+    `UPDATE products SET
+      name = ?2,
+      category = ?3,
+      price = ?4,
+      unit = ?5,
+      image_url = ?6,
+      brand = ?7,
+      flavor = ?8,
+      presentation = ?9,
+      grams = ?10,
+      milliliters = ?11,
+      weight_unit = ?12,
+      volume_unit = ?13,
+      units_per_box = ?14,
+      allow_half_box = ?15,
+      sold_by_weight = ?16,
+      availability = ?17,
+      featured = ?18,
+      is_new = ?19,
+      promo_threshold = ?20,
+      promo_discount = ?21
+     WHERE id = ?1`,
+    [
+      id, input.name, input.category, input.price, input.unit, input.imageUrl,
+      input.brand, input.flavor, input.presentation,
+      input.grams, input.milliliters, input.weightUnit, input.volumeUnit,
+      input.unitsPerBox, input.allowHalfBox,
+      input.soldByWeight, input.availability, input.featured, input.isNew,
+      input.promoThreshold, input.promoDiscount,
+    ],
+  );
 }
 
 export async function deleteProduct(id: number): Promise<void> {
-  await ensureSchema();
-  const sql = getSql();
-  await sql`DELETE FROM products WHERE id = ${id}`;
+  await getDb().query("DELETE FROM products WHERE id = ?1", [id]);
 }
 
 // --- Settings (clave/valor) ---
 async function getSetting(key: string): Promise<string | null> {
-  if (!isDbConfigured()) return null;
-  await ensureSchema();
-  const sql = getSql();
-  const rows = (await sql`SELECT value FROM settings WHERE key = ${key}`) as {
-    value: string | null;
-  }[];
+  if (sinBase()) return null;
+  const rows = await getDb().query<{ value: string | null }>("SELECT value FROM settings WHERE key = ?1", [key]);
   return rows[0]?.value ?? null;
 }
 
 async function setSetting(key: string, value: string | null): Promise<void> {
-  await ensureSchema();
-  const sql = getSql();
-  await sql`
-    INSERT INTO settings (key, value) VALUES (${key}, ${value})
-    ON CONFLICT (key) DO UPDATE SET value = ${value}
-  `;
+  await getDb().query(
+    "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    [key, value],
+  );
 }
 
 const ABOUT_IMAGE_KEY = "about_image_url";

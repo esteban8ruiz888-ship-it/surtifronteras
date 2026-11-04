@@ -45,3 +45,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# ejemplo de variables (sin valores): sí se versiona
+!.env.example
+
+# base local de desarrollo (TURSO_DATABASE_URL=file:local.db)
+*.db
+*.db-*

@@ -75,7 +75,7 @@ export function AdminDashboard({
             Base de datos no conectada.
           </strong>{" "}
           Estás viendo el catálogo de ejemplo. Los cambios no se guardarán hasta
-          que conectes Vercel Postgres y agregues las variables de entorno.
+          que conectes la base de datos de Turso y agregues las variables de entorno.
         </div>
       )}
 

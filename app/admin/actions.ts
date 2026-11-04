@@ -124,7 +124,7 @@ export async function saveProduct(input: ProductFormInput): Promise<SaveResult> 
     return {
       ok: false,
       error:
-        "La base de datos no está conectada. Conectá Vercel Postgres para guardar cambios.",
+        "La base de datos no está conectada. Conectá la base de datos de Turso para guardar cambios.",
     };
   }
 
@@ -203,7 +203,7 @@ export async function saveAboutImage(imageUrl: string | null): Promise<SaveResul
   if (!isDbConfigured()) {
     return {
       ok: false,
-      error: "La base de datos no está conectada. Conectá Vercel Postgres para guardar cambios.",
+      error: "La base de datos no está conectada. Conectá la base de datos de Turso para guardar cambios.",
     };
   }
   try {
