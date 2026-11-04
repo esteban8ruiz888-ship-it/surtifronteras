@@ -9,7 +9,16 @@ import { dbPerezoso, isDbConfigured } from "./turso";
 
 export { isDbConfigured };
 
+// Dos clientes (los dos perezosos). `getDb` es el FRESCO (fetch con cache: "no-store"): lo usan las escrituras, la clave del panel y
+// las lecturas del panel. `getDbTienda` NO fuerza no-store: la portada es ISR (app/page.tsx: revalidate = 300; el panel purga con
+// revalidatePath al guardar) y un no-store sacaría a Next de la generación estática: la portada leería Turso (filas leídas del
+// plan gratuito compartido) en CADA visita. Las páginas del panel son force-dynamic, así que nunca sirven datos cacheados.
 const getDb = dbPerezoso(COLUMNAS);
+const getDbTienda = dbPerezoso(COLUMNAS, { fresco: false });
+
+/** Opciones de lectura: `fresco: true` (el panel) fuerza no-store; por defecto es la lectura de la tienda, cacheable por ISR. */
+export type OpcionesLectura = { fresco?: boolean };
+const leer = (o?: OpcionesLectura) => (o?.fresco ? getDb() : getDbTienda());
 
 // Sin base (TURSO_DATABASE_URL) el storefront sigue andando con el catálogo semilla... salvo EN VERCEL (o con DATOS_ESTRICTO=1):
 // ahí, si faltaran las llaves de Turso, la tienda saldría con productos y precios de ejemplo y nadie lo notaría hasta que un
@@ -97,18 +106,18 @@ export type ProductInput = {
   promoDiscount: number | null;
 };
 
-export async function getProducts(): Promise<Product[]> {
+export async function getProducts(o?: OpcionesLectura): Promise<Product[]> {
   if (sinBase()) return SEED_PRODUCTS;
   // Agrupa productos iguales/parecidos: por categoría, luego nombre y marca.
   // Así un producto nuevo aparece junto a sus pares y no al final de todo.
   // OJO: SQLite ordena el texto por bytes (mayúsculas antes que minúsculas, «É» después de la «Z»); Postgres usaba su colación.
-  const rows = await getDb().query<ProductRow>("SELECT * FROM products ORDER BY category ASC, name ASC, brand ASC, id ASC");
+  const rows = await leer(o).query<ProductRow>("SELECT * FROM products ORDER BY category ASC, name ASC, brand ASC, id ASC");
   return rows.map(toProduct);
 }
 
-export async function getProduct(id: number): Promise<Product | null> {
+export async function getProduct(id: number, o?: OpcionesLectura): Promise<Product | null> {
   if (sinBase()) return SEED_PRODUCTS.find((p) => p.id === id) ?? null;
-  const rows = await getDb().query<ProductRow>("SELECT * FROM products WHERE id = ?1", [id]);
+  const rows = await leer(o).query<ProductRow>("SELECT * FROM products WHERE id = ?1", [id]);
   return rows[0] ? toProduct(rows[0]) : null;
 }
 
@@ -171,9 +180,9 @@ export async function deleteProduct(id: number): Promise<void> {
 }
 
 // --- Settings (clave/valor) ---
-async function getSetting(key: string): Promise<string | null> {
+async function getSetting(key: string, o?: OpcionesLectura): Promise<string | null> {
   if (sinBase()) return null;
-  const rows = await getDb().query<{ value: string | null }>("SELECT value FROM settings WHERE key = ?1", [key]);
+  const rows = await leer(o).query<{ value: string | null }>("SELECT value FROM settings WHERE key = ?1", [key]);
   return rows[0]?.value ?? null;
 }
 
@@ -186,8 +195,8 @@ async function setSetting(key: string, value: string | null): Promise<void> {
 
 const ABOUT_IMAGE_KEY = "about_image_url";
 
-export async function getAboutImageUrl(): Promise<string | null> {
-  return getSetting(ABOUT_IMAGE_KEY);
+export async function getAboutImageUrl(o?: OpcionesLectura): Promise<string | null> {
+  return getSetting(ABOUT_IMAGE_KEY, o);
 }
 
 export async function setAboutImageUrl(url: string | null): Promise<void> {
@@ -209,8 +218,8 @@ export const DEFAULT_PRESENTATIONS = [
   "Unidad",
 ];
 
-export async function getPresentations(): Promise<string[]> {
-  const raw = await getSetting(PRESENTATIONS_KEY);
+export async function getPresentations(o?: OpcionesLectura): Promise<string[]> {
+  const raw = await getSetting(PRESENTATIONS_KEY, o);
   if (!raw) return DEFAULT_PRESENTATIONS;
   try {
     const parsed = JSON.parse(raw);
@@ -235,7 +244,7 @@ const ADMIN_PASSWORD_HASH_KEY = "admin_password_hash";
 
 /** Hash de la contraseña del admin, o null si nunca se cambió desde el panel. */
 export async function getAdminPasswordHash(): Promise<string | null> {
-  return getSetting(ADMIN_PASSWORD_HASH_KEY);
+  return getSetting(ADMIN_PASSWORD_HASH_KEY, { fresco: true });
 }
 
 export async function setAdminPasswordHash(hash: string): Promise<void> {
