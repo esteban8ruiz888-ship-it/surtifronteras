@@ -3,14 +3,15 @@ import {
   AVAILABILITY_META,
   effectiveUnit,
   formatPrice,
-  formatQty,
   hasPromo,
   presentationLabel,
   qtyHint,
+  qtyStep,
   unitWithCount,
   type Product,
 } from "@/lib/store-data";
 import { ImageSlot } from "./image-slot";
+import { QtyInput } from "./qty-input";
 
 export function ProductCard({
   product,
@@ -20,6 +21,7 @@ export function ProductCard({
   inCart,
   onInc,
   onDec,
+  onSetQty,
   onAdd,
   eager = false,
 }: {
@@ -32,6 +34,8 @@ export function ProductCard({
   eager?: boolean;
   onInc: () => void;
   onDec: () => void;
+  /** Cantidad escrita a mano en el campo (sin tener que apretar "+"). */
+  onSetQty: (qty: number) => void;
   onAdd: () => void;
 }) {
   const av = AVAILABILITY_META[product.availability];
@@ -98,7 +102,7 @@ export function ProductCard({
 
         {addable ? (
           <>
-            <div className="mt-1.5 flex items-center gap-[10px]">
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <button
                 onClick={onDec}
                 aria-label="Disminuir cantidad"
@@ -106,7 +110,12 @@ export function ProductCard({
               >
                 –
               </button>
-              <span className="min-w-5 text-center font-bold">{formatQty(qty)}</span>
+              <QtyInput
+                value={qty}
+                step={qtyStep(product)}
+                onChange={onSetQty}
+                className="h-[30px] w-11"
+              />
               <button
                 onClick={onInc}
                 aria-label="Aumentar cantidad"
@@ -119,7 +128,11 @@ export function ProductCard({
               )}
             </div>
             <button
-              onClick={onAdd}
+              onClick={() => {
+                // Cierra el teclado del celular si quedó abierto en la cantidad.
+                (document.activeElement as HTMLElement | null)?.blur();
+                onAdd();
+              }}
               className={`mt-1.5 w-full cursor-pointer rounded-[12px] px-3 py-[11px] text-[13.5px] font-extrabold text-white transition-colors duration-200 ${
                 inCart ? "bg-added" : "bg-navy"
               }`}

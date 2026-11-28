@@ -1,5 +1,6 @@
-import { formatPrice, formatQty, qtyHint, WHATSAPP_DESTINATIONS, type CartLine } from "@/lib/store-data";
+import { formatPrice, qtyHint, WHATSAPP_DESTINATIONS, type CartLine } from "@/lib/store-data";
 import { WhatsappIcon } from "./icons";
+import { QtyInput } from "./qty-input";
 
 export function CartDrawer({
   open,
@@ -9,6 +10,7 @@ export function CartDrawer({
   onClose,
   onIncLine,
   onDecLine,
+  onSetLineQty,
   onRemoveLine,
   onWhatsAppSelect,
 }: {
@@ -19,6 +21,7 @@ export function CartDrawer({
   onClose: () => void;
   onIncLine: (id: number) => void;
   onDecLine: (id: number) => void;
+  onSetLineQty: (id: number, qty: number) => void;
   onRemoveLine: (id: number) => void;
   onWhatsAppSelect: (destinationNumber: string) => void;
 }) {
@@ -83,9 +86,12 @@ export function CartDrawer({
                   >
                     –
                   </button>
-                  <span className="min-w-4 text-center text-[13px] font-bold">
-                    {formatQty(line.qty)}
-                  </span>
+                  <QtyInput
+                    value={line.qty}
+                    step={line.allowHalf ? 0.5 : 1}
+                    onChange={(q) => onSetLineQty(line.id, q)}
+                    className="h-7 w-[52px]"
+                  />
                   <button
                     onClick={() => onIncLine(line.id)}
                     aria-label="Aumentar cantidad"

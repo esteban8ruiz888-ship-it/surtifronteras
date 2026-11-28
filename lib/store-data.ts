@@ -106,6 +106,8 @@ export interface CartLine {
   presentationLabel: string;
   price: number;
   qty: number;
+  /** Si se puede pedir media caja (el campo de cantidad acepta decimales). */
+  allowHalf: boolean;
   subtotal: number;
   discount: number;
   total: number;
@@ -160,6 +162,17 @@ export function canBuyHalfBox(p: Product): boolean {
 /** Paso del contador de cantidad: 0.5 si permite media caja, 1 si no. */
 export function qtyStep(p: Product): number {
   return canBuyHalfBox(p) ? 0.5 : 1;
+}
+
+/**
+ * Tope de cantidad por producto. Pedidos al por mayor: es solo una red de
+ * seguridad contra un número absurdo tipeado por error, no un límite real.
+ */
+export const MAX_QTY = 9999;
+
+/** Redondea a caja entera o media caja y lo deja entre un paso y MAX_QTY. */
+export function normalizeQty(step: number, n: number): number {
+  return Math.max(step, Math.min(MAX_QTY, Math.round(n / step) * step));
 }
 
 /**
@@ -296,6 +309,7 @@ export function cartLines(cart: Cart, products: Product[]): CartLine[] {
         presentationLabel: presentationLabel(p),
         price: p.price,
         qty,
+        allowHalf: canBuyHalfBox(p),
         subtotal,
         discount,
         total: subtotal - discount,

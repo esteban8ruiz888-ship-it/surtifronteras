@@ -12,6 +12,7 @@ import {
   cartTotal,
   formatPrice,
   matchesQuery,
+  normalizeQty,
   productSearchText,
   qtyStep,
   WHATSAPP_DESTINATIONS,
@@ -64,8 +65,7 @@ export function Storefront({
     (id: number, val: number) => {
       const p = productMap.get(id);
       if (!p) return;
-      const s = qtyStep(p);
-      const v = Math.max(s, Math.min(60, Math.round(val / s) * s));
+      const v = normalizeQty(qtyStep(p), val);
       setQtyDraft((st) => ({ ...st, [id]: v }));
     },
     [productMap],
@@ -87,6 +87,16 @@ export function Storefront({
       const p = productMap.get(id);
       if (!p) return;
       setCart((c) => ({ ...c, [id]: roundToStep(p, (c[id] || 0) + qtyStep(p)) }));
+    },
+    [productMap],
+  );
+
+  const setCartQty = useCallback(
+    (id: number, val: number) => {
+      const p = productMap.get(id);
+      if (!p) return;
+      const q = normalizeQty(qtyStep(p), val);
+      setCart((c) => (c[id] ? { ...c, [id]: q } : c));
     },
     [productMap],
   );
@@ -189,6 +199,7 @@ export function Storefront({
         inCart={(cart[p.id] || 0) > 0}
         onDec={() => setQty(p.id, draft - qtyStep(p))}
         onInc={() => setQty(p.id, draft + qtyStep(p))}
+        onSetQty={(v) => setQty(p.id, v)}
         onAdd={() => addToCart(p.id)}
       />
     );
@@ -323,6 +334,7 @@ export function Storefront({
         onClose={closeCart}
         onIncLine={incCartQty}
         onDecLine={decCartQty}
+        onSetLineQty={setCartQty}
         onRemoveLine={removeCartLine}
         onWhatsAppSelect={onWhatsApp}
       />
